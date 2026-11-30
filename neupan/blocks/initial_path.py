@@ -62,6 +62,8 @@ class InitialPath:
         self.cg = curve_generator()
         # initial path and gear
         self.initial_path = None
+        # True for a path given to set_initial_path(): its points can have any spacing
+        self.path_is_given = False
 
         
 
@@ -90,7 +92,17 @@ class InitialPath:
             )
             state_pre_list.append(pre_state)
 
-            if ref_speed_forward >= self.interval:
+            if self.path_is_given:
+                # advance by distance along the path, independent of the spacing of its points.
+                # The step that reaches the end keeps its speed, later steps get none
+                if ref_index > len(self.cur_curve) - 2:
+                    gear_list[t] = 0
+
+                ref_state, ref_index = self.find_interaction_point(
+                    ref_state, ref_index, ref_speed_forward
+                )
+
+            elif ref_speed_forward >= self.interval:
                 inc_index = int((ref_speed_forward) / self.interval)
                 ref_index = ref_index + inc_index
 
@@ -135,6 +147,7 @@ class InitialPath:
         '''
 
         self.initial_path = path
+        self.path_is_given = True
         self.interval = self.cal_average_interval(path)
         self.split_path_with_gear()
         self.curve_index = 0
@@ -327,6 +340,7 @@ class InitialPath:
         if self.loop:
             self.waypoints = self.waypoints + [self.waypoints[0]]
 
+        self.path_is_given = False
         self.initial_path = self.cg.generate_curve(
             self.curve_style, self.waypoints, self.interval, self.min_radius, True
         )
@@ -356,6 +370,7 @@ class InitialPath:
         else:
             waypoints = [start, goal]
 
+        self.path_is_given = False
         self.initial_path = self.cg.generate_curve(
             self.curve_style, waypoints, self.interval, self.min_radius, True
         )
@@ -371,6 +386,7 @@ class InitialPath:
         self.waypoints = waypoints
 
     def set_ipath_with_waypoints(self, waypoints):
+        self.path_is_given = False
         self.initial_path = self.cg.generate_curve(
             self.curve_style, waypoints, self.interval, self.min_radius, True
         )
