@@ -93,3 +93,27 @@ def test_generated_path_keeps_point_steps():
     points = [float(p[0, 0]) for p in ip.cur_curve]
     _, _, ref_s, _ = ip.generate_nom_ref_state(np.zeros((3, 1)), np.zeros((2, 10)), 1.0)
     np.testing.assert_allclose(ref_s[0], points[:11])
+
+
+def test_crossing_on_a_path_point_does_not_jump_to_the_end():
+    # step = 4 * spacing, so every crossing lands on a path point. Rounding must not let
+    # both neighbouring segments reject it, which sent the reference to the end of the path
+    spacing, ref_speed, dt, T, n = 0.2, 8.0, 0.1, 10, 400
+    yaw = -2.953983222054997
+    length = spacing * (n - 1)
+    path = [
+        np.array([[s * length * np.cos(yaw)], [s * length * np.sin(yaw)], [yaw], [1.0]])
+        for s in np.linspace(0.0, 1.0, n)
+    ]
+    ip = InitialPath(T, dt, ref_speed, _Robot(), waypoints=[[0, 0, 0], [1, 0, 0]])
+    ip.set_initial_path(path)
+    for start in range(n - 4 * T - 1):
+        ip.point_index = start
+        _, _, ref_s, _ = ip.generate_nom_ref_state(path[start][0:3].copy(), np.zeros((2, T)), ref_speed)
+        np.testing.assert_allclose(np.hypot(*np.diff(ref_s[:2], axis=1)), ref_speed * dt, atol=1e-6)
+
+
+def test_given_path_keeps_the_configured_interval():
+    ip = InitialPath(10, 0.1, 1.0, _Robot(), waypoints=[[0, 0, 0], [1, 0, 0]], interval=0.1)
+    ip.set_initial_path(_straight_path(0.05))
+    assert ip.interval == 0.1
