@@ -62,6 +62,8 @@ class InitialPath:
         self.cg = curve_generator()
         # initial path and gear
         self.initial_path = None
+        # True for a path given to set_initial_path(): its points can have any spacing
+        self.path_is_given = False
 
         
 
@@ -90,7 +92,17 @@ class InitialPath:
             )
             state_pre_list.append(pre_state)
 
-            if ref_speed_forward >= self.interval:
+            if self.path_is_given:
+                # advance by distance along the path, independent of the spacing of its points.
+                # The step that reaches the end keeps its speed, later steps get none
+                if ref_index > len(self.cur_curve) - 2:
+                    gear_list[t] = 0
+
+                ref_state, ref_index = self.find_interaction_point(
+                    ref_state, ref_index, ref_speed_forward
+                )
+
+            elif ref_speed_forward >= self.interval:
                 inc_index = int((ref_speed_forward) / self.interval)
                 ref_index = ref_index + inc_index
 
@@ -135,7 +147,7 @@ class InitialPath:
         '''
 
         self.initial_path = path
-        self.interval = self.cal_average_interval(path)
+        self.path_is_given = True
         self.split_path_with_gear()
         self.curve_index = 0
         self.point_index = 0
@@ -157,8 +169,8 @@ class InitialPath:
         
         dist_sum = 0.0
         for point1, point2 in zip(path, path[1:]):
-            x1, y1 = point1[0:2]
-            x2, y2 = point2[0:2]
+            x1, y1 = point1[0, 0], point1[1, 0]
+            x2, y2 = point2[0, 0], point2[1, 0]
             dist_sum += math.hypot(x2 - x1, y2 - y1)
 
         return dist_sum / (n - 1)
@@ -196,10 +208,21 @@ class InitialPath:
 
             cur_point = self.cur_curve[ref_index]
             next_point = self.cur_curve[ref_index + 1]
-            segment = [np.squeeze(cur_point[0:2]), np.squeeze(next_point[0:2])]
-            interaction_point = self.range_cir_seg(circle, length, segment)
+            sp = np.squeeze(cur_point[0:2])
+            ep = np.squeeze(next_point[0:2])
 
-            if interaction_point is not None:
+            # the first point at or beyond `length` ends the segment that holds the crossing.
+            # Choosing the segment this way, and clamping t, keeps a crossing that lands on a
+            # path point from being rejected by both neighbouring segments through rounding
+            if np.linalg.norm(ep - circle) >= length and np.linalg.norm(ep - sp) > 0:
+                d = ep - sp
+                f = sp - circle
+                a = d @ d
+                b = 2 * f @ d
+                c = f @ f - length**2
+                t = (-b + sqrt(max(b**2 - 4 * a * c, 0.0))) / (2 * a)
+                interaction_point = sp + min(max(t, 0.0), 1.0) * d
+
                 diff = WrapToPi(next_point[2, 0] - cur_point[2, 0])
                 theta = WrapToPi(cur_point[2, 0] + diff / 2)
                 state_ref = np.append(interaction_point, theta).reshape((3, 1))
@@ -327,6 +350,7 @@ class InitialPath:
         if self.loop:
             self.waypoints = self.waypoints + [self.waypoints[0]]
 
+        self.path_is_given = False
         self.initial_path = self.cg.generate_curve(
             self.curve_style, self.waypoints, self.interval, self.min_radius, True
         )
@@ -356,6 +380,7 @@ class InitialPath:
         else:
             waypoints = [start, goal]
 
+        self.path_is_given = False
         self.initial_path = self.cg.generate_curve(
             self.curve_style, waypoints, self.interval, self.min_radius, True
         )
@@ -371,6 +396,7 @@ class InitialPath:
         self.waypoints = waypoints
 
     def set_ipath_with_waypoints(self, waypoints):
+        self.path_is_given = False
         self.initial_path = self.cg.generate_curve(
             self.curve_style, waypoints, self.interval, self.min_radius, True
         )
